@@ -1,30 +1,137 @@
-from typing import Literal
+import logging
+from collections.abc import AsyncIterator
+from contextlib import asynccontextmanager
+from typing import Any
 
-from fastapi import FastAPI
-from pydantic_settings import BaseSettings, SettingsConfigDict
+import httpx
+from fastapi import FastAPI, Request
+from fastapi.exceptions import RequestValidationError
+from fastapi.middleware.cors import CORSMiddleware
+from fastapi.responses import JSONResponse
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
+from starlette.exceptions import HTTPException as StarletteHTTPException
+
+from insightlab import models as _models  # noqa: F401
+from insightlab.api.profiles import router as profiles_router
+from insightlab.config import Settings
+from insightlab.database import build_engine, build_session_factory, initialize_database
+from insightlab.services.external_apis import UpstreamAPIError
+
+logger = logging.getLogger(__name__)
 
 
-class Settings(BaseSettings):
-    """Application configuration loaded from environment variables."""
+def _missing_or_empty_name(errors: list[dict[str, Any]]) -> bool:
+    for error in errors:
+        location = tuple(error.get("loc", ()))
+        error_type = error.get("type")
 
-    model_config = SettingsConfigDict(
-        env_file=".env",
-        env_file_encoding="utf-8",
-        env_prefix="INSIGHTLAB_",
-        extra="ignore",
+        if location == ("body",) and error_type == "missing":
+            return True
+        if location == ("body", "name"):
+            if error_type == "missing":
+                return True
+            if error_type == "string_type" and error.get("input") is None:
+                return True
+
+    return False
+
+
+def create_app(settings: Settings | None = None) -> FastAPI:
+    app_settings = settings or Settings()
+
+    @asynccontextmanager
+    async def lifespan(app: FastAPI) -> AsyncIterator[None]:
+        engine = build_engine(app_settings.database_url)
+        session_factory: async_sessionmaker[AsyncSession] = build_session_factory(engine)
+        http_client = httpx.AsyncClient(timeout=app_settings.upstream_timeout_seconds)
+
+        app.state.engine = engine
+        app.state.session_factory = session_factory
+        app.state.http_client = http_client
+        app.state.settings = app_settings
+
+        try:
+            await initialize_database(engine)
+            yield
+        finally:
+            await http_client.aclose()
+            await engine.dispose()
+
+    app = FastAPI(
+        title=app_settings.app_name,
+        debug=app_settings.debug,
+        lifespan=lifespan,
     )
+    app.add_middleware(
+        CORSMiddleware,
+        allow_origins=["*"],
+        allow_credentials=False,
+        allow_methods=["*"],
+        allow_headers=["*"],
+    )
+    app.include_router(profiles_router)
 
-    app_name: str = "InsightLab"
-    environment: Literal["local", "staging", "production"] = "local"
-    debug: bool = False
+    @app.exception_handler(StarletteHTTPException)
+    async def http_exception_handler(
+        request: Request,
+        exc: StarletteHTTPException,
+    ) -> JSONResponse:
+        message = exc.detail if isinstance(exc.detail, str) else "Request failed"
+        return JSONResponse(
+            status_code=exc.status_code,
+            content={"status": "error", "message": message},
+            headers=exc.headers,
+        )
+
+    @app.exception_handler(RequestValidationError)
+    async def validation_exception_handler(
+        request: Request,
+        exc: RequestValidationError,
+    ) -> JSONResponse:
+        errors = exc.errors()
+        if _missing_or_empty_name(errors):
+            return JSONResponse(
+                status_code=400,
+                content={"status": "error", "message": "Name is required"},
+            )
+
+        if any(tuple(error.get("loc", ()))[:1] == ("path",) for error in errors):
+            message = "Invalid profile ID"
+        else:
+            message = "Invalid request data"
+
+        return JSONResponse(
+            status_code=422,
+            content={"status": "error", "message": message},
+        )
+
+    @app.exception_handler(UpstreamAPIError)
+    async def upstream_exception_handler(
+        request: Request,
+        exc: UpstreamAPIError,
+    ) -> JSONResponse:
+        return JSONResponse(
+            status_code=502,
+            content={"status": "error", "message": str(exc)},
+        )
+
+    @app.exception_handler(Exception)
+    async def unhandled_exception_handler(
+        request: Request,
+        exc: Exception,
+    ) -> JSONResponse:
+        logger.exception("Unhandled application error")
+        return JSONResponse(
+            status_code=500,
+            content={"status": "error", "message": "Internal server error"},
+        )
+
+    @app.get("/health")
+    def health_check() -> dict[str, str]:
+        """Return the application health status."""
+        return {"status": "ok"}
+
+    return app
 
 
-settings = Settings()
-
-app = FastAPI(title=settings.app_name, debug=settings.debug)
-
-
-@app.get("/health")
-def health_check() -> dict[str, str]:
-    """Return the application health status."""
-    return {"status": "ok"}
+app = create_app()
