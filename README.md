@@ -40,7 +40,7 @@ environment rather than committed to the repository.
 ## Run the application
 
 ```powershell
-uv run uvicorn insightlab.main:app --reload
+uv run fastapi dev
 ```
 
 The health check is available at <http://127.0.0.1:8000/health> and the
