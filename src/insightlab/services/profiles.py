@@ -36,6 +36,7 @@ async def create_or_get_profile(
     session: AsyncSession,
     name: str,
     http_client: httpx.AsyncClient,
+    api_key: str,
 ) -> tuple[Profile, bool]:
     normalized_name = normalize_name(name)
     name_key = make_name_key(normalized_name)
@@ -44,7 +45,7 @@ async def create_or_get_profile(
     if existing is not None:
         return existing, False
 
-    upstream = await fetch_upstream_profile(http_client, normalized_name)
+    upstream = await fetch_upstream_profile(http_client, normalized_name, api_key)
     profile = Profile(
         name=normalized_name,
         name_key=name_key,

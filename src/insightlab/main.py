@@ -1,4 +1,6 @@
 import logging
+import re
+import traceback
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 from typing import Any
@@ -21,6 +23,31 @@ from insightlab.services.external_apis import (
 )
 
 logger = logging.getLogger(__name__)
+
+_API_KEY_QUERY_PATTERN = re.compile(r"(?i)(apikey=)[^&\s\"']+")
+
+
+class _RedactAPIKeyFilter(logging.Filter):
+    def filter(self, record: logging.LogRecord) -> bool:
+        message = record.getMessage()
+        redacted_message = _API_KEY_QUERY_PATTERN.sub(r"\1[REDACTED]", message)
+        if redacted_message != message:
+            record.msg = redacted_message
+            record.args = ()
+
+        if record.exc_info:
+            exception_text = "".join(traceback.format_exception(*record.exc_info))
+            record.exc_text = _API_KEY_QUERY_PATTERN.sub(r"\1[REDACTED]", exception_text)
+        elif record.exc_text:
+            record.exc_text = _API_KEY_QUERY_PATTERN.sub(r"\1[REDACTED]", record.exc_text)
+
+        return True
+
+
+_redact_api_key_filter = _RedactAPIKeyFilter()
+logger.addFilter(_redact_api_key_filter)
+logging.getLogger("httpx").addFilter(_redact_api_key_filter)
+logging.getLogger("httpcore").addFilter(_redact_api_key_filter)
 
 
 def _missing_or_empty_name(errors: list[dict[str, Any]]) -> bool:

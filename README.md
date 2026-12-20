@@ -126,6 +126,7 @@ uv run ruff format --check .
 | `INSIGHTLAB_ENVIRONMENT` | `local`, `staging`, or `production` |
 | `INSIGHTLAB_DEBUG` | Enable FastAPI debug mode |
 | `INSIGHTLAB_UPSTREAM_TIMEOUT_SECONDS` | Timeout for external API requests |
+| `INSIGHTLAB_GENDERIZE_API_KEY` | Demografix API key shared across Genderize, Agify, and Nationalize requests |
 
 Staging and production must provide their own PostgreSQL URL and credentials
 through their runtime environment. No credentials are committed.

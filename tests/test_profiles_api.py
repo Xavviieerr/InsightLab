@@ -12,6 +12,7 @@ from fastapi.testclient import TestClient
 from insightlab.services.external_apis import UpstreamAPIError
 
 ClientFactory = Callable[[str], AbstractContextManager[TestClient]]
+TEST_API_KEY = "test-api-key"
 
 PROFILE_FIELDS = {
     "id",
@@ -270,6 +271,37 @@ def test_unknown_route_uses_error_envelope(client: TestClient) -> None:
     assert response.json() == {"status": "error", "message": "Not Found"}
 
 
+def test_all_upstream_requests_include_configured_api_key(
+    client: TestClient,
+    upstream: Any,
+) -> None:
+    response = client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 201
+    assert len(upstream.requests) == 3
+    assert {request.url.host for request in upstream.requests} == {
+        "api.genderize.io",
+        "api.agify.io",
+        "api.nationalize.io",
+    }
+    for request in upstream.requests:
+        assert request.url.params.get("apikey") == TEST_API_KEY
+    assert TEST_API_KEY not in response.text
+
+
+def test_httpx_request_logs_redact_api_key(
+    client: TestClient,
+    upstream: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    with caplog.at_level(logging.INFO, logger="httpx"):
+        response = client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 201
+    assert TEST_API_KEY not in caplog.text
+    assert "apikey=[REDACTED]" in caplog.text
+
+
 def test_staging_upstream_http_error_returns_sanitized_diagnostics(
     client_factory: ClientFactory,
     upstream: Any,
@@ -370,3 +402,6 @@ def test_upstream_error_is_logged_with_original_traceback(
     formatted = logging.Formatter().formatException(exc_info)
     assert "HTTPStatusError" in formatted
     assert "UpstreamAPIError" in formatted
+    log_text = caplog.text + "".join(record.exc_text or "" for record in caplog.records)
+    assert TEST_API_KEY not in log_text
+    assert "apikey=[REDACTED]" in log_text

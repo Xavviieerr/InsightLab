@@ -11,6 +11,8 @@ from insightlab.services.external_apis import (
     upstream_error_diagnostics,
 )
 
+TEST_API_KEY = "test-api-key"
+
 
 def test_selects_country_with_highest_probability() -> None:
     country = select_highest_probability_country(
@@ -22,6 +24,23 @@ def test_selects_country_with_highest_probability() -> None:
     )
 
     assert country.country_id == "NG"
+
+
+def test_all_upstream_requests_include_api_key(upstream) -> None:
+    async def run() -> None:
+        async with httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)) as client:
+            await fetch_upstream_profile(client, "ella", TEST_API_KEY)
+
+    asyncio.run(run())
+
+    assert {request.url.host for request in upstream.requests} == {
+        "api.genderize.io",
+        "api.agify.io",
+        "api.nationalize.io",
+    }
+    for request in upstream.requests:
+        assert request.url.params.get("name") == "ella"
+        assert request.url.params.get("apikey") == TEST_API_KEY
 
 
 @pytest.mark.parametrize(
@@ -60,7 +79,7 @@ def test_invalid_upstream_payloads_are_rejected(
     async def run() -> None:
         async with httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle)) as client:
             with pytest.raises(UpstreamAPIError, match=message):
-                await fetch_upstream_profile(client, "ella")
+                await fetch_upstream_profile(client, "ella", TEST_API_KEY)
 
     asyncio.run(run())
 
@@ -74,7 +93,7 @@ def test_upstream_http_errors_are_rejected(upstream) -> None:
                 UpstreamAPIError,
                 match="Agify returned an invalid response",
             ):
-                await fetch_upstream_profile(client, "ella")
+                await fetch_upstream_profile(client, "ella", TEST_API_KEY)
 
     asyncio.run(run())
 
@@ -105,6 +124,6 @@ def test_provider_failures_are_reported_in_deterministic_order(upstream) -> None
                 UpstreamAPIError,
                 match="Genderize returned an invalid response",
             ):
-                await fetch_upstream_profile(client, "ella")
+                await fetch_upstream_profile(client, "ella", TEST_API_KEY)
 
     asyncio.run(run())

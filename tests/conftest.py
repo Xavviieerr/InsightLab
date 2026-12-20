@@ -23,6 +23,9 @@ os.environ.setdefault(
     "INSIGHTLAB_DATABASE_URL",
     "postgresql+asyncpg://postgres:postgres@localhost:5433/insightlab",
 )
+os.environ.setdefault("INSIGHTLAB_GENDERIZE_API_KEY", "test-api-key")
+
+TEST_API_KEY = "test-api-key"
 
 from insightlab.api.profiles import get_http_client  # noqa: E402
 from insightlab.config import Settings  # noqa: E402
@@ -62,10 +65,12 @@ class MockUpstream:
         self.status_codes: dict[str, int] = {}
         self.raw_responses: dict[str, httpx.Response] = {}
         self.calls: list[str] = []
+        self.requests: list[httpx.Request] = []
 
     def handle(self, request: httpx.Request) -> httpx.Response:
         host = request.url.host
         self.calls.append(host)
+        self.requests.append(request)
 
         if host in self.raw_responses:
             return self.raw_responses[host]
@@ -161,6 +166,7 @@ def _client_context(
         database_url=test_database_url,
         upstream_timeout_seconds=1.0,
         environment=environment,
+        genderize_api_key=TEST_API_KEY,
     )
     app = create_app(settings)
     mock_http_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle))

@@ -18,6 +18,7 @@ class Settings(BaseSettings):
     environment: Literal["local", "staging", "production"] = "local"
     debug: bool = False
     database_url: str
+    genderize_api_key: str = Field(min_length=1, repr=False)
     upstream_timeout_seconds: float = Field(default=10.0, gt=0)
 
     @field_validator("database_url")

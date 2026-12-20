@@ -93,10 +93,14 @@ async def _get_model(
     provider: str,
     url: str,
     name: str,
+    api_key: str,
     model: type[BaseModel],
 ) -> BaseModel:
     try:
-        response = await client.get(url, params={"name": name})
+        response = await client.get(
+            url,
+            params={"name": name, "apikey": api_key},
+        )
         response.raise_for_status()
         return model.model_validate(response.json())
     except (httpx.HTTPError, ValueError, ValidationError) as exc:
@@ -106,11 +110,12 @@ async def _get_model(
 async def fetch_upstream_profile(
     client: httpx.AsyncClient,
     name: str,
+    api_key: str,
 ) -> UpstreamProfileData:
     results = await asyncio.gather(
-        _get_model(client, "Genderize", GENDERIZE_URL, name, GenderizeResponse),
-        _get_model(client, "Agify", AGIFY_URL, name, AgifyResponse),
-        _get_model(client, "Nationalize", NATIONALIZE_URL, name, NationalizeResponse),
+        _get_model(client, "Genderize", GENDERIZE_URL, name, api_key, GenderizeResponse),
+        _get_model(client, "Agify", AGIFY_URL, name, api_key, AgifyResponse),
+        _get_model(client, "Nationalize", NATIONALIZE_URL, name, api_key, NationalizeResponse),
         return_exceptions=True,
     )
 

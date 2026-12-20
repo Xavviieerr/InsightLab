@@ -31,6 +31,10 @@ async def get_http_client(request: Request) -> httpx.AsyncClient:
     return request.app.state.http_client
 
 
+async def get_genderize_api_key(request: Request) -> str:
+    return request.app.state.settings.genderize_api_key
+
+
 @router.post(
     "",
     status_code=201,
@@ -47,12 +51,13 @@ async def create_profile(
     payload: ProfileCreate,
     session: Annotated[AsyncSession, Depends(get_session)],
     http_client: Annotated[httpx.AsyncClient, Depends(get_http_client)],
+    api_key: Annotated[str, Depends(get_genderize_api_key)],
 ) -> JSONResponse:
     name = normalize_name(payload.name)
     if not name:
         raise HTTPException(status_code=400, detail="Name is required")
 
-    profile, created = await create_or_get_profile(session, name, http_client)
+    profile, created = await create_or_get_profile(session, name, http_client, api_key)
     data = ProfileData.model_validate(profile)
 
     if created:
