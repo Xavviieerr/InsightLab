@@ -3,7 +3,8 @@ from __future__ import annotations
 import asyncio
 import os
 import re
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from contextlib import AbstractContextManager, contextmanager
 from typing import Any
 
 import asyncpg
@@ -150,11 +151,16 @@ def upstream() -> MockUpstream:
     return MockUpstream()
 
 
-@pytest.fixture
-def client(test_database_url: str, upstream: MockUpstream) -> Iterator[TestClient]:
+@contextmanager
+def _client_context(
+    test_database_url: str,
+    upstream: MockUpstream,
+    environment: str,
+) -> Iterator[TestClient]:
     settings = Settings(
         database_url=test_database_url,
         upstream_timeout_seconds=1.0,
+        environment=environment,
     )
     app = create_app(settings)
     mock_http_client = httpx.AsyncClient(transport=httpx.MockTransport(upstream.handle))
@@ -165,3 +171,22 @@ def client(test_database_url: str, upstream: MockUpstream) -> Iterator[TestClien
         yield test_client
 
     asyncio.run(mock_http_client.aclose())
+
+
+@pytest.fixture
+def client_factory(
+    test_database_url: str,
+    upstream: MockUpstream,
+) -> Callable[[str], AbstractContextManager[TestClient]]:
+    def make_client(environment: str = "local") -> AbstractContextManager[TestClient]:
+        return _client_context(test_database_url, upstream, environment)
+
+    return make_client
+
+
+@pytest.fixture
+def client(
+    client_factory: Callable[[str], AbstractContextManager[TestClient]],
+) -> Iterator[TestClient]:
+    with client_factory("local") as test_client:
+        yield test_client

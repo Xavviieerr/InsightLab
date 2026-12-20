@@ -20,6 +20,9 @@ services:
     env_file: .env
     ports:
       - "8000:8000"
+    volumes:
+      - ./src:/app/src
+    command: fastapi dev src/insightlab/main.py --host 0.0.0.0
     depends_on:
       db:
         condition: service_healthy

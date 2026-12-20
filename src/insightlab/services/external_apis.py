@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import json
 from dataclasses import dataclass
 from typing import Literal
 
@@ -18,6 +19,38 @@ class UpstreamAPIError(Exception):
     def __init__(self, provider: str) -> None:
         self.provider = provider
         super().__init__(f"{provider} returned an invalid response")
+
+
+def _sanitized_error_description(cause: BaseException) -> str:
+    if isinstance(cause, httpx.HTTPStatusError):
+        return f"Upstream returned HTTP {cause.response.status_code}"
+    if isinstance(cause, httpx.TimeoutException):
+        return "Upstream request timed out"
+    if isinstance(cause, httpx.ConnectError):
+        return "Could not connect to upstream"
+    if isinstance(cause, httpx.HTTPError):
+        return "Upstream HTTP request failed"
+    if isinstance(cause, ValidationError):
+        return "Upstream response failed schema validation"
+    if isinstance(cause, json.JSONDecodeError):
+        return "Upstream response was not valid JSON"
+    if isinstance(cause, ValueError):
+        return "Upstream response could not be parsed"
+    return "Unexpected error while calling upstream"
+
+
+def upstream_error_diagnostics(exc: UpstreamAPIError) -> dict[str, str | int | None]:
+    """Return safe diagnostic fields without raw messages, URLs, or response bodies."""
+    cause: BaseException = exc.__cause__ or exc.__context__ or exc
+    status_code: int | None = None
+    if isinstance(cause, httpx.HTTPStatusError):
+        status_code = cause.response.status_code
+
+    return {
+        "exception_class": type(cause).__name__,
+        "upstream_status_code": status_code,
+        "error_description": _sanitized_error_description(cause),
+    }
 
 
 class GenderizeResponse(BaseModel):

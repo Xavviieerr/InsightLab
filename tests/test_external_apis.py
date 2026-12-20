@@ -8,6 +8,7 @@ from insightlab.services.external_apis import (
     UpstreamAPIError,
     fetch_upstream_profile,
     select_highest_probability_country,
+    upstream_error_diagnostics,
 )
 
 
@@ -76,6 +77,22 @@ def test_upstream_http_errors_are_rejected(upstream) -> None:
                 await fetch_upstream_profile(client, "ella")
 
     asyncio.run(run())
+
+
+def test_diagnostics_for_connection_error_do_not_expose_exception_text() -> None:
+    try:
+        raise httpx.ConnectError("https://user:password@example.com?token=secret")
+    except httpx.ConnectError as cause:
+        try:
+            raise UpstreamAPIError("Genderize") from cause
+        except UpstreamAPIError as wrapped:
+            diagnostics = upstream_error_diagnostics(wrapped)
+
+    assert diagnostics == {
+        "exception_class": "ConnectError",
+        "upstream_status_code": None,
+        "error_description": "Could not connect to upstream",
+    }
 
 
 def test_provider_failures_are_reported_in_deterministic_order(upstream) -> None:

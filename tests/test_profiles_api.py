@@ -1,3 +1,6 @@
+import logging
+from collections.abc import Callable
+from contextlib import AbstractContextManager
 from datetime import UTC, datetime
 from typing import Any
 from uuid import UUID, uuid4
@@ -5,6 +8,10 @@ from uuid import UUID, uuid4
 import httpx
 import pytest
 from fastapi.testclient import TestClient
+
+from insightlab.services.external_apis import UpstreamAPIError
+
+ClientFactory = Callable[[str], AbstractContextManager[TestClient]]
 
 PROFILE_FIELDS = {
     "id",
@@ -261,3 +268,105 @@ def test_unknown_route_uses_error_envelope(client: TestClient) -> None:
 
     assert response.status_code == 404
     assert response.json() == {"status": "error", "message": "Not Found"}
+
+
+def test_staging_upstream_http_error_returns_sanitized_diagnostics(
+    client_factory: ClientFactory,
+    upstream: Any,
+) -> None:
+    upstream.raw_responses["api.genderize.io"] = httpx.Response(
+        429,
+        json={"error": "rate limited", "credential": "secret-token"},
+        headers={"Authorization": "Bearer secret-header"},
+    )
+
+    with client_factory("staging") as staging_client:
+        response = staging_client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "status": "error",
+        "message": "Genderize returned an invalid response",
+        "diagnostics": {
+            "exception_class": "HTTPStatusError",
+            "upstream_status_code": 429,
+            "error_description": "Upstream returned HTTP 429",
+        },
+    }
+    assert "secret-token" not in response.text
+    assert "secret-header" not in response.text
+
+
+def test_staging_validation_error_does_not_expose_upstream_payload(
+    client_factory: ClientFactory,
+    upstream: Any,
+) -> None:
+    upstream.raw_responses["api.genderize.io"] = httpx.Response(
+        200,
+        json={"count": 100, "gender": "private-payload-value", "probability": 0.99},
+    )
+
+    with client_factory("staging") as staging_client:
+        response = staging_client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "status": "error",
+        "message": "Genderize returned an invalid response",
+        "diagnostics": {
+            "exception_class": "ValidationError",
+            "upstream_status_code": None,
+            "error_description": "Upstream response failed schema validation",
+        },
+    }
+    assert "private-payload-value" not in response.text
+
+
+def test_production_upstream_error_response_is_unchanged(
+    client_factory: ClientFactory,
+    upstream: Any,
+) -> None:
+    upstream.raw_responses["api.genderize.io"] = httpx.Response(
+        503,
+        json={"error": "unavailable"},
+    )
+
+    with client_factory("production") as production_client:
+        response = production_client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 502
+    assert response.json() == {
+        "status": "error",
+        "message": "Genderize returned an invalid response",
+    }
+
+
+def test_upstream_error_is_logged_with_original_traceback(
+    client_factory: ClientFactory,
+    upstream: Any,
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    upstream.raw_responses["api.genderize.io"] = httpx.Response(
+        503,
+        json={"error": "unavailable"},
+    )
+
+    with client_factory("local") as logging_client:
+        with caplog.at_level(logging.ERROR, logger="insightlab.main"):
+            response = logging_client.post("/api/profiles", json={"name": "ella"})
+
+    assert response.status_code == 502
+    records = [
+        record
+        for record in caplog.records
+        if record.name == "insightlab.main" and record.exc_info is not None
+    ]
+    assert len(records) == 1
+    exc_info = records[0].exc_info
+    assert exc_info is not None
+    exception = exc_info[1]
+    assert isinstance(exception, UpstreamAPIError)
+    assert isinstance(exception.__cause__, httpx.HTTPStatusError)
+    formatted = logging.Formatter().formatException(exc_info)
+    assert "HTTPStatusError" in formatted
+    assert "UpstreamAPIError" in formatted

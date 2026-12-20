@@ -15,7 +15,10 @@ from insightlab import models as _models  # noqa: F401
 from insightlab.api.profiles import router as profiles_router
 from insightlab.config import Settings
 from insightlab.database import build_engine, build_session_factory, initialize_database
-from insightlab.services.external_apis import UpstreamAPIError
+from insightlab.services.external_apis import (
+    UpstreamAPIError,
+    upstream_error_diagnostics,
+)
 
 logger = logging.getLogger(__name__)
 
@@ -110,10 +113,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         request: Request,
         exc: UpstreamAPIError,
     ) -> JSONResponse:
-        return JSONResponse(
-            status_code=502,
-            content={"status": "error", "message": str(exc)},
+        logger.exception(
+            "Upstream API request failed for provider %s",
+            exc.provider,
+            exc_info=exc,
         )
+        content: dict[str, Any] = {"status": "error", "message": str(exc)}
+        if app_settings.environment == "staging":
+            content["diagnostics"] = upstream_error_diagnostics(exc)
+        return JSONResponse(status_code=502, content=content)
 
     @app.exception_handler(Exception)
     async def unhandled_exception_handler(
