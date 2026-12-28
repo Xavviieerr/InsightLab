@@ -4,6 +4,26 @@ InsightLab is a FastAPI service that enriches a name with data from the
 Genderize, Agify, and Nationalize APIs, classifies the result, stores it in
 PostgreSQL, and exposes it through a REST API.
 
+## Architecture
+
+The application uses a feature-based structure. Each business feature owns its
+routes, business logic, database models, request/response schemas, and
+feature-specific external integrations, while shared infrastructure stays
+outside feature modules.
+
+- `src/insightlab/main.py`: application creation, lifespan, middleware,
+  exception handlers, and router registration.
+- `src/insightlab/config.py`: application settings and environment configuration.
+- `src/insightlab/database.py`: shared async SQLAlchemy engine, session factory,
+  and database dependencies.
+- `src/insightlab/features/profiles/`: the profiles feature (router, service,
+  models, schemas, and external API integrations).
+- `tests/features/profiles/`: feature-oriented tests for the profiles API,
+  business logic, and external integrations.
+
+See `docs/ENGINEERING_GUIDELINES.md` for the architecture and engineering
+standards, and `AGENTS.md` for instructions for AI coding agents.
+
 ## Requirements
 
 - Python 3.12 or newer
@@ -101,7 +121,7 @@ Start PostgreSQL, then run the test suite on the host:
 
 ```powershell
 docker compose up -d db
-uv run pytest
+uv run python -m pytest
 ```
 
 Tests use the isolated `insightlab_test` database configured by
@@ -140,8 +160,9 @@ not included yet.
 ## Branch workflow
 
 - `main` contains stable, tested releases.
-- `dev` is the integration branch for completed features.
-- `feature/<name>` branches start from `dev` and merge back into `dev`.
-- Tested changes move from `dev` into `main` as releases.
+- `staging` is the pre-production integration and deployment branch.
+- `feature/<name>` branches start from `staging` and merge back into `staging`
+  through a pull request.
+- Tested changes move from `staging` into `main` through a release pull request.
 
-Feature branches should not merge directly into `main`.
+Do not push directly to `main` or `staging`.

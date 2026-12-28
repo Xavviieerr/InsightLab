@@ -27,8 +27,8 @@ os.environ.setdefault("INSIGHTLAB_GENDERIZE_API_KEY", "test-api-key")
 
 TEST_API_KEY = "test-api-key"
 
-from insightlab.api.profiles import get_http_client  # noqa: E402
 from insightlab.config import Settings  # noqa: E402
+from insightlab.features.profiles.router import get_http_client  # noqa: E402
 from insightlab.main import create_app  # noqa: E402
 
 
