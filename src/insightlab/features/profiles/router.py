@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from insightlab.database import get_session
-from insightlab.schemas import (
+from insightlab.features.profiles.schemas import (
     DuplicateProfileResponse,
     ErrorResponse,
     ProfileCreate,
@@ -16,7 +16,7 @@ from insightlab.schemas import (
     ProfileResponse,
     ProfileSummary,
 )
-from insightlab.services.profiles import (
+from insightlab.features.profiles.service import (
     create_or_get_profile,
     delete_profile,
     get_profile_by_id,

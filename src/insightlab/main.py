@@ -13,14 +13,14 @@ from fastapi.responses import JSONResponse
 from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from insightlab import models as _models  # noqa: F401
-from insightlab.api.profiles import router as profiles_router
 from insightlab.config import Settings
 from insightlab.database import build_engine, build_session_factory, initialize_database
-from insightlab.services.external_apis import (
+from insightlab.features.profiles import models as _models  # noqa: F401
+from insightlab.features.profiles.external_apis import (
     UpstreamAPIError,
     upstream_error_diagnostics,
 )
+from insightlab.features.profiles.router import router as profiles_router
 
 logger = logging.getLogger(__name__)
 

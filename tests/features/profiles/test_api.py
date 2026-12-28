@@ -9,7 +9,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from insightlab.services.external_apis import UpstreamAPIError
+from insightlab.features.profiles.external_apis import UpstreamAPIError
 
 ClientFactory = Callable[[str], AbstractContextManager[TestClient]]
 TEST_API_KEY = "test-api-key"

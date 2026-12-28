@@ -6,8 +6,8 @@ from sqlalchemy import func, select
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from insightlab.models import Profile
-from insightlab.services.external_apis import fetch_upstream_profile
+from insightlab.features.profiles.external_apis import fetch_upstream_profile
+from insightlab.features.profiles.models import Profile
 
 
 def normalize_name(name: str) -> str:

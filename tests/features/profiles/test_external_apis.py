@@ -3,7 +3,7 @@ import asyncio
 import httpx
 import pytest
 
-from insightlab.services.external_apis import (
+from insightlab.features.profiles.external_apis import (
     NationalizeCountry,
     UpstreamAPIError,
     fetch_upstream_profile,

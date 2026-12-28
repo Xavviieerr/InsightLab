@@ -1,6 +1,6 @@
 import pytest
 
-from insightlab.services.profiles import classify_age_group, make_name_key, normalize_name
+from insightlab.features.profiles.service import classify_age_group, make_name_key, normalize_name
 
 
 @pytest.mark.parametrize(
